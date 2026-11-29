@@ -36,6 +36,8 @@ const fragmentSource = `
     environment = mix(environment, mix(dark, blue, .62), lower * .32);
     return mix(environment, white, clamp(softbox * .76 + fill4 * fill2 * fill * .22, 0., .88));
   }
+  float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2. + a.y * a.y * .75); }
+  float bayer4(vec2 a) { return bayer2(.5 * a) * .25 + bayer2(a); }
   void main() {
     vec3 blue = u_primary, white = u_background, dark = u_foreground;
     vec3 n = normalize(v_normal);
@@ -60,7 +62,9 @@ const fragmentSource = `
     float edgeLight = edge8 * edge4 * edge2;
     float highlight = 1. - exp(-(.34 * broadHighlight + .30 * satinHighlight + .10 * edgeLight));
     color = mix(color, white, highlight * (.8 + .2 * v_occlusion));
-    gl_FragColor = vec4(pow(clamp(color, dark, white), vec3(1. / 2.2)), 1.);
+    vec3 shaded = pow(clamp(color, dark, white), vec3(1. / 2.2));
+    // Ordered dithering to a few levels per channel gives the sculpture its pixel-art look.
+    gl_FragColor = vec4(floor(shaded * 11. + bayer4(gl_FragCoord.xy)) / 11., 1.);
   }
 `;
 
@@ -71,7 +75,6 @@ function readLinearColor(name: string): Float32Array {
 }
 
 export default function LiquidField() {
-  const fieldRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [fallback, setFallback] = useState(false);
   const [ready, setReady] = useState(false);
@@ -91,7 +94,7 @@ export default function LiquidField() {
       const positionScale = header.getFloat32(16, true), stride = header.getUint32(20, true);
       const indexOffset = 24 + vertexCount * stride;
       if (header.getUint32(0, true) !== 0x544f4e4b || header.getUint32(4, true) !== 1 || !vertexCount || vertexCount > 65535 || !indexCount || indexCount % 3 || stride !== 14 || !Number.isFinite(positionScale) || positionScale <= 0 || positionScale > 2 || data.byteLength !== indexOffset + indexCount * 2) throw new Error('Invalid geometry layout');
-      const gl = canvas.getContext('webgl', { alpha: true, antialias: true, powerPreference: 'default', premultipliedAlpha: false });
+      const gl = canvas.getContext('webgl', { alpha: true, antialias: false, powerPreference: 'default', premultipliedAlpha: false });
       if (!gl) { setFallback(true); return; }
       const parallelCompiler = gl.getExtension('KHR_parallel_shader_compile');
       const shaders: WebGLShader[] = [], buffers: WebGLBuffer[] = [];
@@ -142,19 +145,15 @@ export default function LiquidField() {
       const rotation = gl.getUniformLocation(program, 'u_rotation'), aspect = gl.getUniformLocation(program, 'u_aspect'), key = gl.getUniformLocation(program, 'u_key');
       const matrix = new Float32Array(9);
       const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
-      const coarsePointer = window.matchMedia('(pointer: coarse)').matches;
       const target = { x: 0, y: 0 }, pointer = { x: 0, y: 0 };
       let frame = 0, inView = true, disposed = false, lastTime = 0, elapsed = 0, firstDraw = true;
-      let cssWidth = 1, cssHeight = 1, baseRatio = 1, quality = 1;
-      let sampleFrames = 0, sampleDuration = 0, lateFrames = 0, stableWindows = 0;
-      let lastShadowTime = 0, shadowX = '', shadowScale = '';
+      let cssWidth = 1, cssHeight = 1, pixelSize = 4;
       let scrollOffset = Math.min(window.scrollY * .0008, .18);
       const sizeBuffer = () => {
-        const width = Math.max(1, Math.round(cssWidth * baseRatio * quality)), height = Math.max(1, Math.round(cssHeight * baseRatio * quality));
+        const width = Math.max(1, Math.round(cssWidth / pixelSize)), height = Math.max(1, Math.round(cssHeight / pixelSize));
         if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; gl.viewport(0, 0, width, height); }
         gl.uniform1f(aspect, cssWidth / cssHeight);
       };
-      const resetSamples = () => { sampleFrames = sampleDuration = lateFrames = stableWindows = 0; };
       const draw = (timestamp: number) => {
         frame = 0;
         if (disposed || document.hidden || !inView || gl.isContextLost()) return;
@@ -172,38 +171,20 @@ export default function LiquidField() {
         gl.uniformMatrix3fv(rotation, false, matrix);
         const keyX = -2.4 + Math.sin(elapsed * .4) * 1.5, keyLength = Math.hypot(keyX, 3.5, 4);
         gl.uniform3f(key, keyX / keyLength, 3.5 / keyLength, 4 / keyLength);
-        // The soft floor shadow does not need DOM writes at display frequency.
-        if (firstDraw || timestamp - lastShadowTime >= 100) {
-          const nextX = `${Math.max(-12, Math.min(12, (y + .30) * 12)).toFixed(1)}px`, nextScale = (1 - Math.abs(x) * .1).toFixed(2);
-          if (nextX !== shadowX) { fieldRef.current?.style.setProperty('--sculpture-shadow-x', nextX); shadowX = nextX; }
-          if (nextScale !== shadowScale) { fieldRef.current?.style.setProperty('--sculpture-shadow-scale', nextScale); shadowScale = nextScale; }
-          lastShadowTime = timestamp;
-        }
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.drawElements(gl.TRIANGLES, indexCount, gl.UNSIGNED_SHORT, 0);
         if (firstDraw) { firstDraw = false; setReady(true); }
-        // Match the display's rAF cadence. If rendering misses frames, reduce
-        // pixels rather than alternating 33/50 ms draws behind a 30 fps gate.
-        if (!motion.matches && interval > 0) {
-          sampleFrames++; sampleDuration += Math.min(interval, 80); if (interval > 22) lateFrames++;
-          if (sampleFrames >= 90) {
-            if (sampleDuration / sampleFrames > 20 || lateFrames > 18) { quality = Math.max(.55, quality * .85); stableWindows = 0; sizeBuffer(); }
-            else if (sampleDuration / sampleFrames < 18 && lateFrames < 4 && ++stableWindows >= 3) { quality = Math.min(1, quality * 1.1); stableWindows = 0; sizeBuffer(); }
-            sampleFrames = sampleDuration = lateFrames = 0;
-          }
-        }
         if (!motion.matches) frame = requestAnimationFrame(draw);
       };
       const resume = () => {
         if (frame) cancelAnimationFrame(frame);
-        lastTime = 0; resetSamples();
+        lastTime = 0;
         if (!disposed && !document.hidden && inView) frame = requestAnimationFrame(draw);
       };
       const resize = () => {
         const bounds = canvas.getBoundingClientRect();
         cssWidth = Math.max(1, bounds.width); cssHeight = Math.max(1, bounds.height);
-        // Bound fragment work, especially on dense mobile screens. Adaptation
-        // below can further reduce the buffer without changing the CSS size.
-        baseRatio = Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt((coarsePointer ? 220000 : 480000) / (cssWidth * cssHeight)));
+        // The sculpture is drawn on a coarse pixel grid, matching the pixel-art scene behind it.
+        pixelSize = Math.max(2, Math.min(5, Math.round(cssWidth / 110)));
         sizeBuffer(); resume();
       };
       const move = (event: PointerEvent) => {
@@ -230,5 +211,5 @@ export default function LiquidField() {
     initialize().catch(() => { if (!controller.signal.aborted) setFallback(true); });
     return () => { controller.abort(); cleanup(); };
   }, []);
-  return <div ref={fieldRef} className="liquid-field" aria-hidden="true"><div className="sculpture-ground" /><canvas ref={canvasRef} className={`sculpture-canvas${ready ? ' is-ready' : ''}${fallback ? ' is-unavailable' : ''}`} /></div>;
+  return <div className="liquid-field" aria-hidden="true"><canvas ref={canvasRef} className={`sculpture-canvas${ready ? ' is-ready' : ''}${fallback ? ' is-unavailable' : ''}`} /></div>;
 }

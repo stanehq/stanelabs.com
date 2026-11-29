@@ -44,6 +44,11 @@
     "language": "Language"
   },
   "home": {
+    "banner": {
+      "text": "StaneLabs is in preparation: no purchases or online contracting yet.",
+      "link": "See details",
+      "close": "Close announcement"
+    },
     "heroTitle": [
       "Your data.",
       "Your identity.",
