@@ -136,7 +136,9 @@ export default function LiquidField() {
       // This is a closed, clockwise mesh: the back surface cannot be seen.
       gl.enable(gl.CULL_FACE); gl.frontFace(gl.CW); gl.enable(gl.DEPTH_TEST); gl.clearColor(0, 0, 0, 0);
       gl.uniform1f(gl.getUniformLocation(program, 'u_position_scale'), positionScale);
-      for (const name of ['primary', 'background', 'foreground']) gl.uniform3fv(gl.getUniformLocation(program, `u_${name}`), readLinearColor(`--${name}`));
+      for (const [uniform, token] of [['primary', '--primary'], ['background', '--sculpture-highlight'], ['foreground', '--sculpture-shade']]) {
+        gl.uniform3fv(gl.getUniformLocation(program, `u_${uniform}`), readLinearColor(token));
+      }
       const rotation = gl.getUniformLocation(program, 'u_rotation'), aspect = gl.getUniformLocation(program, 'u_aspect'), key = gl.getUniformLocation(program, 'u_key');
       const matrix = new Float32Array(9);
       const motion = window.matchMedia('(prefers-reduced-motion: reduce)');

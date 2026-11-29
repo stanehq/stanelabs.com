@@ -86,7 +86,7 @@ for (const size of [192, 512]) {
   if (await exists(path.join(root, 'public', filename))) icons.push({ src: `/${filename}`, sizes: `${size}x${size}`, type: 'image/png', purpose: 'any' });
 }
 if (!icons.length && await exists(path.join(root, 'public', 'brand', 'favicon.svg'))) icons.push({ src: '/brand/favicon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' });
-const manifest = { id: '/', name, short_name: name, description: definitions['/'].description, lang: DEFAULT_LOCALE, start_url: '/', scope: '/', display: 'standalone', background_color: '#FFFFFF', theme_color: '#3b7bdd', icons };
+const manifest = { id: '/', name, short_name: name, description: definitions['/'].description, lang: DEFAULT_LOCALE, start_url: '/', scope: '/', display: 'standalone', background_color: '#000000', theme_color: '#19191c', icons };
 const contacts = email ? [`Contact: mailto:${email}`, `Contact: ${origin}/security`] : [`Contact: ${origin}/security`];
 const securityTxt = [`# ${name}: responsible vulnerability disclosure`, ...contacts, `Expires: ${expiry}`, `Preferred-Languages: es`, `Canonical: ${origin}/.well-known/security.txt`, `Policy: ${origin}/security`, ''].join('\n');
 // Every page lists its translations, so search engines can serve each visitor the right language.

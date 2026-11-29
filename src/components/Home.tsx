@@ -6,6 +6,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { Rich } from '../i18n/Rich';
 import { CONTACT_HASH, CONTACT_TOPIC_EVENT } from '../lib/events';
 import { Icon, type IconName } from './Icon';
+import { Button } from './ui/button';
 
 const LiquidField = lazy(() => import('./LiquidField'));
 
@@ -42,12 +43,21 @@ function Hero() {
           </h1>
           <p className="hero-description" data-build="text">{descriptionStart}<br />{descriptionEnd}</p>
           <div className="hero-actions" data-build="button">
-            <a className="text-link" href="#servicios">{t.home.heroCta}<Icon name="arrow-down" size={16} /></a>
+            <Button asChild><a href="#servicios">{t.home.heroCta}<Icon name="arrow-down" size={16} /></a></Button>
+            <a className="text-link" href={CONTACT_HASH}>{t.header.contactButton}<Icon name="arrow-up-right" size={16} /></a>
           </div>
         </div>
         <div className="hero-art" aria-hidden="true" data-build="image">
           <Suspense fallback={null}><LiquidField /></Suspense>
         </div>
+      </div>
+      <div className="container hero-tabs" data-build="frame">
+        {services.map(({ id }) => (
+          <a key={id} className="hero-tab" href={`#${id}`}>
+            <span className="hero-tab-title">{t.home.services[id].title}</span>
+            <span className="hero-tab-context">{t.home.services[id].context}</span>
+          </a>
+        ))}
       </div>
     </section>
   );
@@ -63,7 +73,7 @@ function ServiceCard({ id, icon, index }: { id: ServiceId; icon: IconName; index
     <article id={id} className="service-card" aria-labelledby={headingId} data-build="frame">
       <LegacyAnchor id={`service-panel-${id}`} />
       <div className="service-top" data-build="heading">
-        <span className="service-icon"><Icon name={icon} size={20} /></span>
+        <span className="service-icon"><Icon name={icon} size={24} /></span>
         <div>
           <p className="service-context">{service.context}</p>
           <h3 id={headingId}>{service.title}</h3>
