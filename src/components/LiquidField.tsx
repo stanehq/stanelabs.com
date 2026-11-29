@@ -23,9 +23,15 @@ const fragmentSource = `
   varying vec3 v_normal;
   varying float v_occlusion;
   uniform vec3 u_key;
-  // Iridescent colour that drifts from cyan through green to violet across the surface.
-  vec3 iridescence(float t) {
-    return vec3(.4 + .4 * cos(6.2831853 * (t - .62)), .65 + .35 * cos(6.2831853 * (t - .15)), .85 + .15 * cos(6.2831853 * (t - .7)));
+  uniform vec3 u_palette0;
+  uniform vec3 u_palette1;
+  uniform vec3 u_palette2;
+  // A colour that drifts through the three palette colours across the surface.
+  vec3 gradient(float t) {
+    float w = fract(t) * 3.;
+    vec3 from = w < 1. ? u_palette0 : (w < 2. ? u_palette1 : u_palette2);
+    vec3 to = w < 1. ? u_palette1 : (w < 2. ? u_palette2 : u_palette0);
+    return mix(from, to, smoothstep(0., 1., fract(w)));
   }
   void main() {
     vec3 n = normalize(v_normal);
@@ -34,7 +40,7 @@ const fragmentSource = `
     float fresnel = facing * facing * facing;
     float t = .46 + .34 * n.x - .24 * n.y + .22 * v_position.x + .3 * fresnel;
     float light = .32 + .68 * max(dot(n, u_key), 0.);
-    vec3 color = iridescence(t) * light * (.55 + .45 * v_occlusion);
+    vec3 color = gradient(t) * light * (.55 + .45 * v_occlusion);
     float halfAngle = max(dot(n, normalize(u_key + view)), 0.);
     float highlight = pow(halfAngle, 56.) * .8 + pow(halfAngle, 8.) * .12;
     color = mix(color, vec3(1.), clamp(highlight + fresnel * .12, 0., 1.));
@@ -43,7 +49,15 @@ const fragmentSource = `
   }
 `;
 
-export default function LiquidField() {
+/** Colours the sculpture drifts through, as sRGB hex. */
+const PALETTES = {
+  aurora: ['#3b7bdd', '#22d3ee', '#8b5cf6'],
+  iridescent: ['#19f0e6', '#7dffa6', '#a56bff'],
+} as const;
+
+const toLinear = (hex: string) => new Float32Array([1, 3, 5].map(index => (parseInt(hex.slice(index, index + 2), 16) / 255) ** 2.2));
+
+export default function LiquidField({ palette = 'aurora' }: { palette?: keyof typeof PALETTES }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [fallback, setFallback] = useState(false);
   const [ready, setReady] = useState(false);
@@ -108,6 +122,7 @@ export default function LiquidField() {
       // This is a closed, clockwise mesh: the back surface cannot be seen.
       gl.enable(gl.CULL_FACE); gl.frontFace(gl.CW); gl.enable(gl.DEPTH_TEST); gl.clearColor(0, 0, 0, 0);
       gl.uniform1f(gl.getUniformLocation(program, 'u_position_scale'), positionScale);
+      PALETTES[palette].forEach((hex, index) => gl.uniform3fv(gl.getUniformLocation(program, `u_palette${index}`), toLinear(hex)));
       const rotation = gl.getUniformLocation(program, 'u_rotation'), aspect = gl.getUniformLocation(program, 'u_aspect'), key = gl.getUniformLocation(program, 'u_key');
       const matrix = new Float32Array(9);
       const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -176,6 +191,6 @@ export default function LiquidField() {
     };
     initialize().catch(() => { if (!controller.signal.aborted) setFallback(true); });
     return () => { controller.abort(); cleanup(); };
-  }, []);
+  }, [palette]);
   return <div className="liquid-field" aria-hidden="true"><canvas ref={canvasRef} className={`sculpture-canvas${ready ? ' is-ready' : ''}${fallback ? ' is-unavailable' : ''}`} /></div>;
 }
