@@ -23,56 +23,25 @@ const fragmentSource = `
   varying vec3 v_normal;
   varying float v_occlusion;
   uniform vec3 u_key;
-  uniform vec3 u_primary;
-  uniform vec3 u_background;
-  uniform vec3 u_foreground;
-  vec3 studio(vec3 direction, vec3 blue, vec3 white, vec3 dark) {
-    float horizon = smoothstep(-.85, .85, direction.y);
-    vec3 environment = mix(mix(dark, blue, .45), mix(blue, white, .22), horizon);
-    float softbox = pow(smoothstep(.15, .96, dot(direction, vec3(-.352180, .616316, .704361))), 1.4);
-    float fill = max(dot(direction, vec3(.814378, .152696, .559885)), 0.);
-    float fill2 = fill * fill, fill4 = fill2 * fill2;
-    float lower = 1. - smoothstep(-.8, -.15, direction.y);
-    environment = mix(environment, mix(dark, blue, .62), lower * .32);
-    return mix(environment, white, clamp(softbox * .76 + fill4 * fill2 * fill * .22, 0., .88));
+  // Iridescent colour that drifts from cyan through green to violet across the surface.
+  vec3 iridescence(float t) {
+    return vec3(.4 + .4 * cos(6.2831853 * (t - .62)), .65 + .35 * cos(6.2831853 * (t - .15)), .85 + .15 * cos(6.2831853 * (t - .7)));
   }
-  float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2. + a.y * a.y * .75); }
-  float bayer4(vec2 a) { return bayer2(.5 * a) * .25 + bayer2(a); }
   void main() {
-    vec3 blue = u_primary, white = u_background, dark = u_foreground;
     vec3 n = normalize(v_normal);
     vec3 view = normalize(vec3(0., 0., 4.8) - v_position);
-    float keyLight = max(dot(n, u_key), 0.);
-    float fillLight = max(dot(n, vec3(.789935, .091146, .607643)), 0.);
     float facing = 1. - max(dot(n, view), 0.);
-    float facing2 = facing * facing;
-    float fresnel = facing2 * facing2 * facing;
-    float diffuse = clamp(.28 + keyLight * .55 + fillLight * .13, 0., 1.);
-    vec3 base = mix(dark, blue, diffuse);
-    vec3 reflection = studio(reflect(-view, n), blue, white, dark);
-    vec3 color = mix(base, reflection, .28 + fresnel * .38);
-    color = mix(mix(dark, blue, .48), color, v_occlusion);
+    float fresnel = facing * facing * facing;
+    float t = .46 + .34 * n.x - .24 * n.y + .22 * v_position.x + .3 * fresnel;
+    float light = .32 + .68 * max(dot(n, u_key), 0.);
+    vec3 color = iridescence(t) * light * (.55 + .45 * v_occlusion);
     float halfAngle = max(dot(n, normalize(u_key + view)), 0.);
-    float h2 = halfAngle * halfAngle, h4 = h2 * h2, h8 = h4 * h4;
-    float h16 = h8 * h8, h32 = h16 * h16;
-    float broadHighlight = h16 * h8;
-    float satinHighlight = h32 * h16 * h8 * h2;
-    float edge = max(dot(n, vec3(.902258, .350878, -.250627)), 0.);
-    float edge2 = edge * edge, edge4 = edge2 * edge2, edge8 = edge4 * edge4;
-    float edgeLight = edge8 * edge4 * edge2;
-    float highlight = 1. - exp(-(.34 * broadHighlight + .30 * satinHighlight + .10 * edgeLight));
-    color = mix(color, white, highlight * (.8 + .2 * v_occlusion));
-    vec3 shaded = pow(clamp(color, dark, white), vec3(1. / 2.2));
-    // Ordered dithering to a few levels per channel gives the sculpture its pixel-art look.
-    gl_FragColor = vec4(floor(shaded * 11. + bayer4(gl_FragCoord.xy)) / 11., 1.);
+    float highlight = pow(halfAngle, 56.) * .8 + pow(halfAngle, 8.) * .12;
+    color = mix(color, vec3(1.), clamp(highlight + fresnel * .12, 0., 1.));
+    color = mix(vec3(0., .05, .07), color, .94);
+    gl_FragColor = vec4(pow(clamp(color, 0., 1.), vec3(1. / 2.2)), 1.);
   }
 `;
-
-function readLinearColor(name: string): Float32Array {
-  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  const hex = value.length === 4 ? `#${value.slice(1).split('').map(channel => channel + channel).join('')}` : value;
-  return new Float32Array([1, 3, 5].map(index => (parseInt(hex.slice(index, index + 2), 16) / 255) ** 2.2));
-}
 
 export default function LiquidField() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -94,7 +63,7 @@ export default function LiquidField() {
       const positionScale = header.getFloat32(16, true), stride = header.getUint32(20, true);
       const indexOffset = 24 + vertexCount * stride;
       if (header.getUint32(0, true) !== 0x544f4e4b || header.getUint32(4, true) !== 1 || !vertexCount || vertexCount > 65535 || !indexCount || indexCount % 3 || stride !== 14 || !Number.isFinite(positionScale) || positionScale <= 0 || positionScale > 2 || data.byteLength !== indexOffset + indexCount * 2) throw new Error('Invalid geometry layout');
-      const gl = canvas.getContext('webgl', { alpha: true, antialias: false, powerPreference: 'default', premultipliedAlpha: false });
+      const gl = canvas.getContext('webgl', { alpha: true, antialias: true, powerPreference: 'default', premultipliedAlpha: false });
       if (!gl) { setFallback(true); return; }
       const parallelCompiler = gl.getExtension('KHR_parallel_shader_compile');
       const shaders: WebGLShader[] = [], buffers: WebGLBuffer[] = [];
@@ -139,18 +108,15 @@ export default function LiquidField() {
       // This is a closed, clockwise mesh: the back surface cannot be seen.
       gl.enable(gl.CULL_FACE); gl.frontFace(gl.CW); gl.enable(gl.DEPTH_TEST); gl.clearColor(0, 0, 0, 0);
       gl.uniform1f(gl.getUniformLocation(program, 'u_position_scale'), positionScale);
-      for (const [uniform, token] of [['primary', '--primary'], ['background', '--sculpture-highlight'], ['foreground', '--sculpture-shade']]) {
-        gl.uniform3fv(gl.getUniformLocation(program, `u_${uniform}`), readLinearColor(token));
-      }
       const rotation = gl.getUniformLocation(program, 'u_rotation'), aspect = gl.getUniformLocation(program, 'u_aspect'), key = gl.getUniformLocation(program, 'u_key');
       const matrix = new Float32Array(9);
       const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
       const target = { x: 0, y: 0 }, pointer = { x: 0, y: 0 };
       let frame = 0, inView = true, disposed = false, lastTime = 0, elapsed = 0, firstDraw = true;
-      let cssWidth = 1, cssHeight = 1, pixelSize = 4;
+      let cssWidth = 1, cssHeight = 1, ratio = 1;
       let scrollOffset = Math.min(window.scrollY * .0008, .18);
       const sizeBuffer = () => {
-        const width = Math.max(1, Math.round(cssWidth / pixelSize)), height = Math.max(1, Math.round(cssHeight / pixelSize));
+        const width = Math.max(1, Math.round(cssWidth * ratio)), height = Math.max(1, Math.round(cssHeight * ratio));
         if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; gl.viewport(0, 0, width, height); }
         gl.uniform1f(aspect, cssWidth / cssHeight);
       };
@@ -183,8 +149,8 @@ export default function LiquidField() {
       const resize = () => {
         const bounds = canvas.getBoundingClientRect();
         cssWidth = Math.max(1, bounds.width); cssHeight = Math.max(1, bounds.height);
-        // The sculpture is drawn on a coarse pixel grid, matching the pixel-art scene behind it.
-        pixelSize = Math.max(2, Math.min(5, Math.round(cssWidth / 110)));
+        // Bound the fragment work, especially on dense mobile screens.
+        ratio = Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt(520000 / (cssWidth * cssHeight)));
         sizeBuffer(); resume();
       };
       const move = (event: PointerEvent) => {

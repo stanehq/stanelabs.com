@@ -36,7 +36,6 @@ export function RootDocument({ locale, children }: { locale: Locale; children: R
         <link rel="icon" type="image/svg+xml" href="/brand/favicon.svg" />
         <link rel="apple-touch-icon" href="/brand/icon-192.png" />
         <link rel="manifest" href="/manifest.webmanifest" />
-        <link rel="preload" href="/sculpture/knot.bin?v=2" as="fetch" crossOrigin="anonymous" />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: structuredDataJson }} />
       </head>
       <body>{children}</body>

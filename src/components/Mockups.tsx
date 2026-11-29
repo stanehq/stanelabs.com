@@ -126,38 +126,3 @@ export function DataMockup({ title }: { title: string }) {
     </Window>
   );
 }
-
-const plan = [
-  [true, 'Rotate exposed credentials', 'P1'],
-  [true, 'Enforce MFA on admin accounts', 'P1'],
-  [false, 'Separate work and personal identities', 'P2'],
-  [false, 'Encrypt backups at rest', 'P2'],
-  [false, 'Review retention rules', 'P3'],
-] as const;
-
-export function PlanMockup({ title }: { title: string }) {
-  return (
-    <Window title={title}>
-      <aside className="mock-rail"><i /><i /><i /><i data-active /></aside>
-      <div className="mock-main">
-        <div className="mock-tabs"><span data-active>action-plan.md</span></div>
-        <div className="mock-plan-head">
-          <svg viewBox="0 0 36 36" width="44" height="44" role="presentation">
-            <circle cx="18" cy="18" r="15" className="mock-ring" />
-            <circle cx="18" cy="18" r="15" className="mock-ring-value" strokeDasharray="38 94" transform="rotate(-90 18 18)" />
-          </svg>
-          <div><strong>2 / 5</strong><span className="mock-muted"> done</span></div>
-        </div>
-        <ul className="mock-tasks">
-          {plan.map(([done, task, priority]) => (
-            <li key={task} data-done={done || undefined}>
-              <span className="mock-check" />
-              <span>{task}</span>
-              <span className="mock-chip" data-level={priority === 'P1' ? 'critical' : priority === 'P2' ? 'high' : 'low'}>{priority}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </Window>
-  );
-}

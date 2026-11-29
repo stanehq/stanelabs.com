@@ -1,214 +1,233 @@
-"""Draws the pixel-art images of the homepage: the hero control room and the
-circuit field behind the contact card.
+"""Draws the images of the homepage hero.
 
 Run from the repository root:
 
     python3 scripts/generate-hero-scene.py
 
-Both images are drawn at a low resolution with ordered dithering and scaled 4x
-with nearest-neighbour sampling, so every pixel stays crisp. They are written to
-public/hero/. A fixed random seed makes the output reproducible. Requires
-Pillow and NumPy; it is a design tool and does not run in the build.
+It writes two files to public/hero/:
+
+- control-room.webp: a grainy, pixelated scene of an analyst seen from behind at a
+  bank of monitors, looking out over a field of antenna masts under a flat sky,
+  with ragged edges, like a photograph reduced to a few thousand pixels;
+- stane-wordmark.png: the word "stane" in a chunky 5x7 pixel font.
+
+Both are drawn at a low resolution and scaled with nearest-neighbour sampling so
+every pixel stays crisp. A fixed random seed makes the output reproducible.
+Requires Pillow and NumPy; it is a design tool and does not run in the build.
 """
 
 import random
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
-WIDTH, HEIGHT = 296, 176
-SCALE = 4
-HORIZON = 98
-DESK_TOP = 134
-CENTER = WIDTH // 2
+WIDTH, HEIGHT = 400, 230
+SCALE = 3
+HORIZON = 116
+GROUND_BOTTOM = 184
+VANISH_X = 206
 
-BAYER_4 = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) / 16.0
-
-SKY_STOPS = [(0.00, "#050818"), (0.35, "#0d1f5c"), (0.62, "#3a3fc0"), (0.82, "#8a45d8"), (1.00, "#f0609e")]
-LINE_COLORS = ["#38bdf8", "#3b7bdd", "#8b5cf6", "#ec4899", "#5b6490"]
-WINDOW_COLORS = ["#5ee7ff", "#ff7ad9", "#ffe9a8"]
-
-random.seed(7)
-np.random.seed(7)
+random.seed(11)
+np.random.seed(11)
 
 
-def hex_to_rgb(value: str) -> np.ndarray:
-    return np.array([int(value[i:i + 2], 16) for i in (1, 3, 5)], dtype=float)
+def rgb(value: str) -> tuple[int, int, int]:
+    return tuple(int(value[i:i + 2], 16) for i in (1, 3, 5))
 
 
-def gradient(stops, t: np.ndarray) -> np.ndarray:
-    """Interpolates a colour gradient for an array of positions in [0, 1]."""
-    positions = [position for position, _ in stops]
-    colours = np.array([hex_to_rgb(colour) for _, colour in stops])
-    return np.stack([np.interp(t, positions, colours[:, channel]) for channel in range(3)], axis=-1)
+def noise_field(scale: int, seed: int) -> np.ndarray:
+    """Smooth random values in [0, 1], used to scatter patches over the ground."""
+    rng = np.random.default_rng(seed)
+    small = (rng.random((HEIGHT // scale + 2, WIDTH // scale + 2)) * 255).astype(np.uint8)
+    image = Image.fromarray(small).resize((WIDTH, HEIGHT), Image.BICUBIC).filter(ImageFilter.GaussianBlur(1.5))
+    return np.asarray(image, dtype=float) / 255.0
 
 
-def dither(colour: np.ndarray, levels: int = 9) -> np.ndarray:
-    """Ordered dithering: each channel is rounded to a few levels using the Bayer matrix."""
-    height, width = colour.shape[:2]
-    threshold = np.tile(BAYER_4, (height // 4 + 1, width // 4 + 1))[:height, :width, None] - 0.5
-    step = 255.0 / (levels - 1)
-    return np.clip(np.round((colour + threshold * step) / step) * step, 0, 255)
+def sky(canvas: np.ndarray) -> None:
+    top, bottom = np.array(rgb("#5b8a92")), np.array(rgb("#80a9ae"))
+    for y in range(HORIZON):
+        canvas[y] = top + (bottom - top) * (y / HORIZON) ** 1.4
 
 
-def sky() -> np.ndarray:
-    t = np.linspace(0, 1, HORIZON)[:, None].repeat(WIDTH, axis=1)
-    colour = gradient(SKY_STOPS, t) + np.random.normal(0, 2.5, (HORIZON, WIDTH, 3))
-    return dither(colour)
+def ground(canvas: np.ndarray) -> None:
+    patches = noise_field(7, 3)
+    fine = noise_field(3, 9)
+    sand, olive, haze = np.array(rgb("#bdb08c")), np.array(rgb("#8c8d60")), np.array(rgb("#8db4b6"))
+    for y in range(HORIZON, GROUND_BOTTOM):
+        depth = (y - HORIZON) / (GROUND_BOTTOM - HORIZON)
+        for x in range(WIDTH):
+            mix = np.clip((patches[y, x] - 0.5) * 3, 0, 1) * 0.75
+            colour = (sand * (1 - mix) + olive * mix) * (0.85 + 0.3 * fine[y, x]) * (0.8 + 0.25 * depth)
+            fade = (1 - depth) ** 2 * 0.45
+            canvas[y, x] = colour * (1 - fade) + haze * fade
 
 
-def glow(canvas: np.ndarray, cx: float, cy: float, radius: float, colour: str, strength: float) -> None:
-    ys, xs = np.mgrid[0:canvas.shape[0], 0:canvas.shape[1]]
-    distance = np.hypot(xs - cx, (ys - cy) * 1.15)
-    amount = np.clip(1 - distance / radius, 0, 1)[..., None] ** 2 * strength
-    canvas[:] = canvas * (1 - amount) + hex_to_rgb(colour) * amount
+def runway(draw: ImageDraw.ImageDraw) -> None:
+    bottom_left, bottom_right = 112, 304
+    draw.polygon([(VANISH_X - 2, HORIZON), (VANISH_X + 2, HORIZON), (bottom_right, GROUND_BOTTOM), (bottom_left, GROUND_BOTTOM)], fill=rgb("#8e8678"))
+    # Dashed centre line and edge lights, larger towards the viewer.
+    for step in range(1, 14):
+        depth = step / 14
+        y = HORIZON + int((GROUND_BOTTOM - HORIZON) * depth ** 1.6)
+        if step % 2:
+            draw.rectangle([VANISH_X - 1 + int(depth * 2), y, VANISH_X + 1 + int(depth * 3), y + max(1, int(depth * 5))], fill=rgb("#e9e4d8"))
+        left_x = VANISH_X - 2 - (VANISH_X - 2 - bottom_left) * depth ** 1.6
+        right_x = VANISH_X + 2 + (bottom_right - VANISH_X - 2) * depth ** 1.6
+        for edge_x in (left_x, right_x):
+            draw.rectangle([int(edge_x), y, int(edge_x) + (1 if depth < 0.5 else 2), y + 1], fill=rgb("#ffe9a8"))
 
 
-def build_scene() -> np.ndarray:
-    canvas = np.zeros((HEIGHT, WIDTH, 3))
-    canvas[:HORIZON] = sky()
+def horizon_speckle(canvas: np.ndarray) -> None:
+    """The scattered blue pixels along the horizon, like distant water and rooftops."""
+    for x in range(WIDTH):
+        for y in range(HORIZON - 3, HORIZON + 4):
+            if random.random() < (0.62 if HORIZON - 1 <= y <= HORIZON + 1 else 0.25):
+                canvas[y, x] = np.array(rgb(random.choice(["#2f72ee", "#2a5fd0", "#3d86ff", "#1d4aa8"])))
 
-    # Stars: mostly single pixels, a few small crosses.
-    for _ in range(110):
-        x, y = random.randrange(WIDTH), random.randrange(int(HORIZON * 0.72))
-        brightness = random.choice([120, 170, 230, 255])
-        canvas[y, x] = [brightness, brightness, min(255, brightness + 20)]
-    for _ in range(9):
-        x, y = random.randrange(4, WIDTH - 4), random.randrange(4, 50)
-        for dx, dy in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)]:
-            canvas[y + dy, x + dx] = [210, 225, 255] if (dx, dy) == (0, 0) else [110, 130, 220]
 
-    # A large orb sinking behind the skyline, behind the sculpture.
-    glow_layer = canvas[:HORIZON + 4]
-    glow(glow_layer, CENTER, HORIZON - 14, 78, "#e0529c", 0.55)
-    glow(glow_layer, CENTER, HORIZON - 14, 46, "#ff9ad8", 0.5)
-    ys, xs = np.mgrid[0:HORIZON, 0:WIDTH]
-    disc = np.hypot(xs - CENTER, ys - (HORIZON - 12)) < 30
-    orb = gradient([(0, "#ffb3e6"), (0.5, "#f060b0"), (1, "#a040d8")], np.clip((ys - (HORIZON - 42)) / 60, 0, 1))
-    canvas[:HORIZON][disc] = dither(orb)[disc]
-
-    # Skyline with lit windows and antennas; lower in the middle so the orb stays visible.
-    x = 0
-    while x < WIDTH:
-        width = min(random.randint(6, 15), WIDTH - x)
-        centre_distance = abs(x + width / 2 - CENTER)
-        height = random.randint(10, 38) if centre_distance > 46 else random.randint(5, 14)
+def masts(draw: ImageDraw.ImageDraw) -> None:
+    for x, height in [(52, 30), (96, 22), (322, 24), (352, 32)]:
         top = HORIZON - height
-        canvas[top:HORIZON, x:x + width] = hex_to_rgb("#0a0f2e")
-        canvas[top, x:x + width] = hex_to_rgb("#1c2c78")
-        for wx in range(x + 1, x + width - 1, 2):
-            for wy in range(top + 2, HORIZON - 1, 3):
-                if random.random() < 0.09:
-                    canvas[wy, wx] = hex_to_rgb(random.choice(WINDOW_COLORS))
-        if random.random() < 0.3 and height > 22:
-            mast = x + width // 2
-            canvas[top - 7:top, mast] = hex_to_rgb("#1c2c78")
-            canvas[top - 8, mast] = hex_to_rgb("#ff4d8d")
-        x += width
-
-    # Ground with a perspective grid, glowing near the horizon.
-    ground_t = np.linspace(0, 1, DESK_TOP - HORIZON)[:, None].repeat(WIDTH, axis=1)
-    ground = gradient([(0, "#7a2a86"), (0.18, "#1a1c58"), (1, "#070a1e")], ground_t)
-    canvas[HORIZON:DESK_TOP] = dither(ground + np.random.normal(0, 1.5, ground.shape), 10)
-    image = Image.fromarray(canvas.astype(np.uint8))
-    draw = ImageDraw.Draw(image)
-    for k in range(1, 12):
-        y = HORIZON + int(2.0 * k ** 1.6)
-        if y < DESK_TOP:
-            draw.line([(0, y), (WIDTH, y)], fill=(54, 84, 214))
-    for i in range(-18, 19):
-        bottom_x = CENTER + i * 24
-        draw.line([(CENTER, HORIZON), (bottom_x, DESK_TOP)], fill=(34, 150, 230) if i % 4 == 0 else (54, 84, 214))
-    # The horizon line itself glows.
-    draw.line([(0, HORIZON), (WIDTH, HORIZON)], fill=(255, 140, 210))
-
-    # Desk.
-    draw.rectangle([0, DESK_TOP, WIDTH, HEIGHT], fill=(6, 7, 14))
-    draw.line([(0, DESK_TOP), (WIDTH, DESK_TOP)], fill=(38, 48, 110))
-
-    # Pedestal under the sculpture: concentric glowing rings.
-    for radius_x, radius_y, colour in [(54, 9, (20, 30, 90)), (44, 7, (36, 76, 200)), (30, 4, (110, 190, 255))]:
-        draw.ellipse([CENTER - radius_x, DESK_TOP + 6 - radius_y, CENTER + radius_x, DESK_TOP + 6 + radius_y], outline=colour)
-
-    # Monitor banks on both sides, shorter towards the centre for a hint of perspective.
-    for side in (-1, 1):
-        for index in range(3):
-            monitor_width, monitor_height = 36, (40, 33, 26)[index]
-            left = 8 + index * 38 if side < 0 else WIDTH - 8 - (index + 1) * 38 + 2
-            top = HEIGHT - 6 - monitor_height
-            draw.rectangle([left, top, left + monitor_width, HEIGHT], fill=(18, 22, 43), outline=(42, 54, 124))
-            draw.rectangle([left + 2, top + 2, left + monitor_width - 2, HEIGHT - 8], fill=(8, 16, 40))
-            draw.rectangle([left + 2, top + 2, left + monitor_width - 2, top + 4], fill=(29, 63, 168))
-            row = top + 7
-            while row < HEIGHT - 11:
-                indent = random.choice([0, 0, 3, 6])
-                length = random.randint(8, monitor_width - 8 - indent)
-                draw.line([(left + 4 + indent, row), (left + 4 + indent + length, row)], fill=tuple(int(v) for v in hex_to_rgb(random.choice(LINE_COLORS))))
-                row += 3
-            if index == 1:
-                for bar in range(6):
-                    bar_height = random.randint(2, 7)
-                    draw.line([(left + 5 + bar * 5, HEIGHT - 10), (left + 5 + bar * 5, HEIGHT - 10 - bar_height)], fill=(56, 189, 248))
-    return np.array(image)
+        draw.rectangle([x, top, x + 1, HORIZON + 14], fill=rgb("#cfd3d4"))
+        draw.rectangle([x - 3, top, x + 4, top + 1], fill=rgb("#e8ecec"))
+        draw.point((x - 3, top - 1), fill=rgb("#ffd966"))
+        draw.point((x + 4, top - 1), fill=rgb("#ffd966"))
 
 
-def rough_edges(rgb: np.ndarray) -> np.ndarray:
-    """Adds an alpha channel whose border is eaten into by irregular pixel bites."""
+def tower(canvas: np.ndarray, draw: ImageDraw.ImageDraw) -> None:
+    draw.rectangle([366, HORIZON - 44, 380, HORIZON + 6], fill=rgb("#c9cfd3"))
+    draw.rectangle([362, HORIZON - 52, 384, HORIZON - 40], fill=rgb("#aeb7bd"))
+    draw.rectangle([363, HORIZON - 50, 383, HORIZON - 44], fill=rgb("#2f78f0"))
+    draw.rectangle([372, HORIZON - 62, 373, HORIZON - 52], fill=rgb("#cfd3d4"))
+    for x in range(330, 398):
+        for y in range(HORIZON, HORIZON + 8):
+            if random.random() < 0.5:
+                canvas[y, x] = np.array(rgb(random.choice(["#dfe7ee", "#3a86ff", "#9db6cf"])))
+
+
+def drone(draw: ImageDraw.ImageDraw) -> None:
+    x, y = 74, 58
+    draw.rectangle([x, y, x + 8, y + 2], fill=rgb("#1d2733"))
+    draw.rectangle([x + 3, y + 3, x + 5, y + 4], fill=rgb("#10161d"))
+    for dx in (-4, 12):
+        draw.line([(x + dx, y - 1), (x + dx + 4, y - 1)], fill=rgb("#37424f"))
+        draw.line([(x + dx + 2, y - 1), (x + dx + 2, y + 1)], fill=rgb("#37424f"))
+    draw.point((x + 4, y + 5), fill=rgb("#ff5a5a"))
+
+
+def monitors(draw: ImageDraw.ImageDraw) -> None:
+    draw.rectangle([0, GROUND_BOTTOM, WIDTH, HEIGHT], fill=rgb("#0d0e11"))
+    draw.line([(0, GROUND_BOTTOM), (WIDTH, GROUND_BOTTOM)], fill=rgb("#2d6cf0"))
+    panels = [(2, 62, 190), (64, 130, 187), (132, 180, 190), (222, 270, 190), (272, 338, 187), (340, 399, 190)]
+    for left, right, top in panels:
+        draw.rectangle([left, top, right, HEIGHT], fill=rgb("#1b1d22"), outline=rgb("#07080a"))
+        draw.rectangle([left + 2, top + 2, right - 2, HEIGHT], fill=rgb("#101216"))
+        draw.rectangle([left + 2, top + 2, right - 2, top + 5], fill=rgb("#1f2a44"))
+        y = top + 9
+        while y < HEIGHT - 3:
+            x = left + 4 + random.choice([0, 0, 4, 8])
+            while x < right - 6:
+                length = random.randint(3, 22)
+                colour = random.choices(["#4f8dff", "#dfe6f2", "#6a7280", "#2f6fe0"], weights=[55, 15, 20, 10])[0]
+                draw.line([(x, y), (min(x + length, right - 4), y)], fill=rgb(colour))
+                x += length + random.randint(2, 7)
+            y += 3
+
+
+def analyst(draw: ImageDraw.ImageDraw) -> None:
+    """A person seen from behind, in front of the central monitors."""
+    draw.rounded_rectangle([188, 176, 232, HEIGHT + 20], radius=8, fill=rgb("#14161b"))
+    draw.polygon([(172, HEIGHT), (178, 204), (192, 195), (210, 191), (228, 195), (242, 204), (248, HEIGHT)], fill=rgb("#0b0d12"))
+    draw.polygon([(172, HEIGHT), (178, 204), (192, 195), (198, 198), (186, 210), (184, HEIGHT)], fill=rgb("#151a24"))
+    draw.rectangle([203, 188, 216, 192], fill=rgb("#d9d6cf"))
+    draw.ellipse([194, 158, 224, 192], fill=rgb("#33261f"))
+    for _ in range(90):
+        hx, hy = random.randint(196, 222), random.randint(160, 184)
+        if (hx - 209) ** 2 / 14 ** 2 + (hy - 175) ** 2 / 16 ** 2 < 1:
+            draw.point((hx, hy), fill=rgb(random.choice(["#4a372e", "#251a15", "#5a4337"])))
+    draw.rectangle([192, 176, 193, 180], fill=rgb("#b98466"))
+    draw.rectangle([225, 176, 226, 180], fill=rgb("#b98466"))
+
+
+def rough_alpha() -> np.ndarray:
+    """An alpha mask whose edges are eaten into by irregular bites."""
     alpha = np.full((HEIGHT, WIDTH), 255, dtype=np.uint8)
 
-    def walk(length: int) -> list[int]:
-        depth, steps = 2, []
+    def walk(length: int, limit: int, volatility: float) -> list[int]:
+        depth, steps = limit // 2, []
         for _ in range(length):
-            depth = int(np.clip(depth + random.choice([-1, 0, 0, 1]), 0, 4))
-            steps.append(depth)
+            if random.random() < volatility:
+                depth += random.choice([-3, -2, -1, 1, 2, 3])
+            steps.append(int(np.clip(depth, 0, limit)))
         return steps
 
-    for x, depth in enumerate(walk(WIDTH)):
+    for x, depth in enumerate(walk(WIDTH, 5, 0.35)):
         alpha[:depth, x] = 0
-        alpha[HEIGHT - depth:, x] = 0
-    for y, depth in enumerate(walk(HEIGHT)):
+    for y, depth in enumerate(walk(HEIGHT, 9, 0.25)):
         alpha[y, :depth] = 0
+    for y, depth in enumerate(walk(HEIGHT, 9, 0.25)):
         alpha[y, WIDTH - depth:] = 0
-    return np.dstack([rgb, alpha])
+    for x, depth in enumerate(walk(WIDTH, 4, 0.3)):
+        alpha[HEIGHT - depth:, x] = 0
+    return alpha
 
 
-def circuit_field() -> np.ndarray:
-    """A dithered gradient with glowing nodes joined by right-angled traces, fading out to the left."""
-    width, height = 296, 112
-    y, x = np.mgrid[0:height, 0:width]
-    diagonal = np.clip((x / width) * 0.75 + (1 - y / height) * 0.25, 0, 1)
-    colour = gradient([(0, "#1b1f7a"), (0.45, "#4b2fc4"), (0.78, "#8a45d8"), (1, "#ec4899")], diagonal)
-    canvas = dither(colour + np.random.normal(0, 2, colour.shape))
-    image = Image.fromarray(canvas.astype(np.uint8))
+def control_room() -> np.ndarray:
+    canvas = np.zeros((HEIGHT, WIDTH, 3))
+    sky(canvas)
+    ground(canvas)
+    horizon_speckle(canvas)
+    image = Image.fromarray(np.clip(canvas, 0, 255).astype(np.uint8))
     draw = ImageDraw.Draw(image)
-    nodes = [(random.randrange(90, width - 8, 6), random.randrange(8, height - 8, 6)) for _ in range(16)]
-    nodes.sort()
-    for (x1, y1), (x2, y2) in zip(nodes, nodes[1:]):
-        trace = (255, 190, 235) if random.random() < 0.3 else (140, 200, 255)
-        draw.line([(x1, y1), (x2, y1), (x2, y2)], fill=trace)
-    for nx, ny in nodes:
-        draw.rectangle([nx - 1, ny - 1, nx + 1, ny + 1], fill=(255, 255, 255))
-        draw.rectangle([nx - 2, ny - 2, nx + 2, ny + 2], outline=(190, 220, 255))
-    for _ in range(70):
-        draw.point((random.randrange(width), random.randrange(height)), fill=(230, 235, 255))
-    alpha = np.clip((np.arange(width) - 40) / 120, 0, 1)[None, :].repeat(height, axis=0)
-    ordered = alpha > (BAYER_4[np.arange(height)[:, None] % 4, np.arange(width)[None, :] % 4])
-    return np.dstack([np.array(image), (ordered * 255).astype(np.uint8)])
+    runway(draw)
+    masts(draw)
+    drone(draw)
+    canvas = np.asarray(image, dtype=float).copy()
+    tower(canvas, draw)
+    image = Image.fromarray(np.clip(canvas, 0, 255).astype(np.uint8))
+    draw = ImageDraw.Draw(image)
+    monitors(draw)
+    analyst(draw)
+    grainy = np.asarray(image, dtype=float) + np.random.normal(0, 5.5, (HEIGHT, WIDTH, 3))
+    return np.dstack([np.clip(grainy, 0, 255).astype(np.uint8), rough_alpha()])
 
 
-def save(rgba: np.ndarray, name: str) -> None:
-    low_resolution = Image.fromarray(rgba, "RGBA")
-    scaled = low_resolution.resize((rgba.shape[1] * SCALE, rgba.shape[0] * SCALE), Image.NEAREST)
+GLYPHS = {
+    "s": [".####", "#....", "#....", ".###.", "....#", "....#", "####."],
+    "t": [".#...", ".#...", "####.", ".#...", ".#...", ".#..#", "..##."],
+    "a": [".....", ".....", ".###.", "....#", ".####", "#...#", ".####"],
+    "n": [".....", ".....", "####.", "#...#", "#...#", "#...#", "#...#"],
+    "e": [".....", ".....", ".###.", "#...#", "#####", "#....", ".###."],
+}
+
+
+def wordmark(text: str = "stane", scale: int = 7) -> Image.Image:
+    spacing = 1
+    width = len(text) * (5 + spacing) - spacing
+    image = Image.new("RGBA", (width, 7), (0, 0, 0, 0))
+    for index, letter in enumerate(text):
+        for row, pattern in enumerate(GLYPHS[letter]):
+            for column, cell in enumerate(pattern):
+                if cell == "#":
+                    image.putpixel((index * (5 + spacing) + column, row), (255, 255, 255, 255))
+    return image.resize((width * scale, 7 * scale), Image.NEAREST)
+
+
+def save(image: Image.Image, name: str) -> None:
     output = Path(__file__).resolve().parent.parent / "public" / "hero" / name
     output.parent.mkdir(parents=True, exist_ok=True)
-    scaled.save(output, optimize=True)
-    print(f"{output.relative_to(output.parents[2])}: {scaled.size[0]}x{scaled.size[1]}, {output.stat().st_size // 1024} KB")
+    if output.suffix == ".webp":
+        image.save(output, quality=84, method=6)
+    else:
+        image.save(output, optimize=True)
+    print(f"{output.relative_to(output.parents[2])}: {image.size[0]}x{image.size[1]}, {output.stat().st_size // 1024} KB")
 
 
 def main() -> None:
-    save(rough_edges(build_scene()), "control-room.png")
-    save(circuit_field(), "circuit-field.png")
+    scene = Image.fromarray(control_room(), "RGBA")
+    save(scene.resize((WIDTH * SCALE, HEIGHT * SCALE), Image.NEAREST), "control-room.webp")
+    save(wordmark(), "stane-wordmark.png")
 
 
 if __name__ == "__main__":

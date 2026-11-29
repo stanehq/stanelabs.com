@@ -6,23 +6,24 @@ import { useI18n } from '../i18n/I18nProvider';
 import { Rich } from '../i18n/Rich';
 import { CONTACT_HASH, CONTACT_TOPIC_EVENT } from '../lib/events';
 import { Icon, type IconName } from './Icon';
-import { DataMockup, ExposureMockup, IdentityMockup, PlanMockup } from './Mockups';
+import { DataMockup, ExposureMockup, IdentityMockup } from './Mockups';
+import { ShapesArt, StackArt } from './PromoArt';
+import { ToolLogo } from './ToolLogo';
 import { Button } from './ui/button';
 
 const LiquidField = lazy(() => import('./LiquidField'));
 
 /** Structure of the specialties; their texts live in the messages, under the same id. */
 const services = [
-  { id: 'cyber', icon: 'shield', Mockup: ExposureMockup },
-  { id: 'opsec', icon: 'eye-off', Mockup: IdentityMockup },
-  { id: 'data', icon: 'lock', Mockup: DataMockup },
-] as const satisfies readonly { id: string; icon: IconName; Mockup: (props: { title: string }) => ReactNode }[];
-type ServiceId = (typeof services)[number]['id'];
+  { id: 'cyber', icon: 'shield', tone: 0, code: 'CY', Mockup: ExposureMockup },
+  { id: 'opsec', icon: 'eye-off', tone: 1, code: 'OP', Mockup: IdentityMockup },
+  { id: 'data', icon: 'lock', tone: 2, code: 'DA', Mockup: DataMockup },
+] as const satisfies readonly { id: string; icon: IconName; tone: 0 | 1 | 2; code: string; Mockup: (props: { title: string }) => ReactNode }[];
+type Service = (typeof services)[number];
+type ServiceId = Service['id'];
 
 /** One icon per question of the FAQ, in order. */
 const faqIcons = ['file-text', 'lock', 'shield'] as const satisfies readonly IconName[];
-
-const stepNumber = (index: number) => `0${index + 1}`;
 
 // `data-build` marks the blocks that LiveBuild assembles on scroll; its value
 // is the layer type shown in the editor tag (heading, text, button, image or frame).
@@ -46,36 +47,33 @@ function Banner() {
   );
 }
 
+/** A grainy pixelated scene with the headline over its sky, and the method as three cards below. */
 function Hero() {
   const { t } = useI18n();
   const [first, second, accent] = t.home.heroTitle;
-  const [descriptionStart, descriptionEnd] = t.home.heroDescription;
   return (
     <section className="hero-shell" aria-labelledby="hero-heading">
       <div className="container">
         <div className="hero-frame" data-build="image">
-          <img className="hero-scene" src="/hero/control-room.png" width={1184} height={704} alt="" fetchPriority="high" />
-          <div className="hero-art" aria-hidden="true">
-            <Suspense fallback={null}><LiquidField /></Suspense>
-          </div>
+          <img className="hero-scene" src="/hero/control-room.webp" width={1200} height={690} alt="" fetchPriority="high" />
           <div className="hero-copy">
+            <img className="hero-wordmark" src="/hero/stane-wordmark.png" width={203} height={49} alt="" />
             <h1 id="hero-heading" className="hero-title">
               <span data-build="heading">{first}</span>{' '}
               <span data-build="heading">{second}</span>{' '}
-              <span className="hero-title-accent" data-build="heading">{accent}</span>
+              <span data-build="heading">{accent}</span>
             </h1>
-            <p className="hero-description" data-build="text">{descriptionStart}<br />{descriptionEnd}</p>
             <div className="hero-actions" data-build="button">
-              <Button asChild><a href="#servicios">{t.home.heroCta}<Icon name="arrow-down" size={16} /></a></Button>
+              <Button asChild><a href="#servicios">{t.home.heroCta}</a></Button>
               <a className="text-link" href={CONTACT_HASH}>{t.header.contactButton}<Icon name="arrow-up-right" size={16} /></a>
             </div>
           </div>
         </div>
         <div className="hero-tabs" data-build="frame">
-          {services.map(({ id }) => (
-            <a key={id} className="hero-tab" href={`#${id}`}>
-              <span className="hero-tab-title">{t.home.services[id].title}</span>
-              <span className="hero-tab-context">{t.home.services[id].context}</span>
+          {t.home.workflow.map(({ title, text }) => (
+            <a key={title} className="hero-tab" href="#enfoque">
+              <span className="hero-tab-title">{title}</span>
+              <span className="hero-tab-context">{text}</span>
             </a>
           ))}
         </div>
@@ -84,8 +82,24 @@ function Hero() {
   );
 }
 
-/** A specialty: its text on the left, marked by a vertical bar, and a window showing the work on the right. */
-function ServiceRow({ id, icon, Mockup }: (typeof services)[number]) {
+/** A specialty as a card: logo, name and one line, linking to its detail below. */
+function ToolCard({ id, tone, code }: Service) {
+  const { t } = useI18n();
+  const service = t.home.services[id];
+  return (
+    <a className="tool-card" href={`#${id}`}>
+      <span className="tool-chip">{service.context}</span>
+      <ToolLogo tone={tone} code={code} />
+      <span className="tool-text">
+        <span className="tool-name">{service.title}</span>
+        <span className="tool-summary">{service.summary}</span>
+      </span>
+    </a>
+  );
+}
+
+/** A specialty in detail: its text on the left, marked by a vertical bar, and a window showing the work on the right. */
+function ServiceRow({ id, icon, Mockup }: Service) {
   const { t } = useI18n();
   const service = t.home.services[id as ServiceId];
   const headingId = `heading-${id}`;
@@ -127,54 +141,49 @@ function Services() {
         <p className="section-label">{t.home.servicesLabel}</p>
         <h2 id="services-heading">{titleStart} <span>{titleEnd}</span></h2>
       </div>
+      <div className="tools-card" data-build="frame">
+        <p className="tools-card-title">{t.home.heroDescription.join(' ')}</p>
+        <div className="tools-grid">
+          {services.map(service => <ToolCard key={service.id} {...service} />)}
+        </div>
+      </div>
       <div className="service-list">
         {services.map(service => <ServiceRow key={service.id} {...service} />)}
-      </div>
-      <div id="enfoque" className="approach-panel" aria-labelledby="approach-heading">
-        <LegacyAnchor id="panel-enfoque" />
-        <LegacyAnchor id="entregables" />
-        <LegacyAnchor id="panel-entregables" />
-        <div className="approach-text">
-          <div className="approach-heading" data-build="heading">
-            <p className="section-label">{t.home.approachLabel}</p>
-            <h2 id="approach-heading">{t.home.approachTitle}</h2>
-          </div>
-          <ol className="workflow-list">
-            {t.home.workflow.map(({ title, text }, index) => (
-              <li key={title} data-build="frame">
-                <span className="step-number">{stepNumber(index)}</span>
-                <div><h3>{title}</h3><p>{text}</p></div>
-              </li>
-            ))}
-          </ol>
-        </div>
-        <div className="service-shot" data-build="image">
-          <span className="shot-chip"><span className="shot-chip-icon"><Icon name="check" size={16} /></span>{t.home.workflow[2].title}</span>
-          <PlanMockup title={t.home.workflow[2].title} />
-        </div>
       </div>
     </section>
   );
 }
 
-function Contact() {
-  const { t, href } = useI18n();
-  const [titleStart, titleEnd] = t.home.contactTitle;
+/** A wide card with text on the left and artwork on the right. */
+function Promo({ id, variant, art, children }: { id?: string; variant: 'stack' | 'knot' | 'shapes'; art: ReactNode; children: ReactNode }) {
   return (
-    <section className="contact-section container">
-      <div className="contact-banner">
-        <p className="section-label" data-build="text">{t.home.contactLabel}</p>
-        <h2 data-build="heading">{titleStart} <span>{titleEnd}</span></h2>
-        <p className="contact-lead" data-build="text">{t.home.contactLead}</p>
-        <a className="contact-email" href={`mailto:${config.contactEmail}`} data-build="button">
-          <span className="contact-email-label">{t.home.emailLabel}</span>
-          <span>{config.contactEmail}<Icon name="arrow-up-right" size={20} /></span>
-        </a>
-      </div>
-      <div id="preguntas" className="faq-card" aria-labelledby="questions-heading" data-build="frame">
+    <div id={id} className={`promo promo-${variant}`} data-build="frame">
+      <div className="promo-text">{children}</div>
+      {art}
+    </div>
+  );
+}
+
+function Promos() {
+  const { t, href } = useI18n();
+  const [contactStart, contactEnd] = t.home.contactTitle;
+  const purchase = t.legal.pages['/purchase'];
+  return (
+    <section className="promo-section container">
+      <Promo id="enfoque" variant="stack" art={<StackArt />}>
+        <LegacyAnchor id="panel-enfoque" />
+        <LegacyAnchor id="entregables" />
+        <LegacyAnchor id="panel-entregables" />
+        <p className="section-label" data-build="text">{t.home.approachLabel}</p>
+        <h2 id="approach-heading" data-build="heading">{t.home.approachTitle}</h2>
+        <p className="promo-lead" data-build="text">{t.home.workflow[2].text}</p>
+        <Button asChild data-build="button"><a href={CONTACT_HASH}>{t.header.contactButton}</a></Button>
+      </Promo>
+
+      <div id="preguntas" className="tools-card faq-card" aria-labelledby="questions-heading" data-build="frame">
         <LegacyAnchor id="panel-preguntas" />
-        <h3 id="questions-heading" className="questions-title" data-build="text">{t.home.faqTitle}</h3>
-        <div className="faq-list">
+        <h3 id="questions-heading" className="tools-card-title" data-build="text">{t.home.faqTitle}</h3>
+        <div className="tools-grid">
           {t.home.faq.map((entry, index) => (
             <article key={entry.question} className="faq-entry">
               <span className="faq-icon"><Icon name={faqIcons[index]} size={24} /></span>
@@ -185,10 +194,26 @@ function Contact() {
           ))}
         </div>
       </div>
+
+      <Promo variant="knot" art={<div className="promo-canvas"><Suspense fallback={null}><LiquidField /></Suspense></div>}>
+        <p className="section-label" data-build="text">{t.home.contactLabel}</p>
+        <h2 data-build="heading">{contactStart} <span>{contactEnd}</span></h2>
+        <p className="promo-lead" data-build="text">{t.home.contactLead}</p>
+        <a className="contact-email" href={`mailto:${config.contactEmail}`} data-build="button">
+          <span className="contact-email-label">{t.home.emailLabel}</span>
+          <span>{config.contactEmail}<Icon name="arrow-up-right" size={20} /></span>
+        </a>
+      </Promo>
+
+      <Promo variant="shapes" art={<ShapesArt />}>
+        <h2 data-build="heading">{purchase.title}</h2>
+        <p className="promo-lead" data-build="text">{purchase.lead}</p>
+        <Button asChild data-build="button"><a href={href('/purchase')}>{t.home.banner.link}</a></Button>
+      </Promo>
     </section>
   );
 }
 
 export function Home() {
-  return <><Banner /><Hero /><Services /><Contact /></>;
+  return <><Banner /><Hero /><Services /><Promos /></>;
 }
