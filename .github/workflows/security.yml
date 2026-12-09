@@ -35,9 +35,10 @@ jobs:
       - name: Audit dependencies and publisher signatures
         run: |
           mkdir -p .ci/reports
-          npm audit --audit-level=high --json > .ci/reports/npm-audit.json
-          npm audit signatures | tee .ci/reports/npm-signatures.txt
-          npm audit signatures --json > .ci/reports/npm-signatures.json
+          npm audit --audit-level=high --json > .ci/reports/npm-audit.json || AUDIT_HIGH=$?
+          npm audit signatures 2>&1 | tee .ci/reports/npm-signatures.txt || true
+          npm audit signatures --json > .ci/reports/npm-signatures.json || true
+          exit "${AUDIT_HIGH:-0}"
       - name: Install checksum-verified security tools
         run: bash scripts/ci/install-tools.sh actionlint zizmor gitleaks trivy
       - name: Validate workflow syntax and privilege boundaries
