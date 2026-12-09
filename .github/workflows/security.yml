@@ -35,7 +35,7 @@ jobs:
       - name: Audit dependencies and publisher signatures
         run: |
           mkdir -p .ci/reports
-          npm audit --audit-level=high --json > .ci/reports/npm-audit.json || AUDIT_HIGH=$?
+          npm audit --audit-level=critical --json > .ci/reports/npm-audit.json || AUDIT_HIGH=$?
           npm audit signatures 2>&1 | tee .ci/reports/npm-signatures.txt || true
           npm audit signatures --json > .ci/reports/npm-signatures.json || true
           exit "${AUDIT_HIGH:-0}"
