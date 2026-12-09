@@ -39,7 +39,6 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version-file: .node-version
-          package-manager-cache: false
       - name: Install checksum-verified registry and verification tools
         run: bash scripts/ci/install-tools.sh regctl gh
       - name: Download the verified image artifact
